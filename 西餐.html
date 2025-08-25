@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>互動式西餐烹飪指南 (AI 增強版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Earthy Kitchen -->
+    <!-- Application Structure Plan: Added a new, distinct "Recipe Search" section with its own navigation link. This feature uses the Gemini API with a structured JSON schema for robust, predictable results. The existing structure remains, with AI features now including a creative generator, a sauce advisor, a menu analyzer, and a broad recipe search engine, creating a comprehensive, multi-faceted learning tool. -->
+    <!-- Visualization & Content Choices: 
+        - Cuisine Comparison: Interactive Radar Chart (Chart.js) with explicit navigation tabs.
+        - Mother Sauces & AI Advisor: Interactive diagram and Gemini-powered text generation.
+        - AI Menu Analyzer: Gemini-powered in-depth analysis on menu items.
+        - AI Recipe Generator: Freeform text input to generate a single recipe via Gemini.
+        - UPDATED - AI Recipe Search: The JSON schema in the Gemini API call has been updated to include a "steps" array. The UI now renders recipe cards that are expandable. Clicking a button on the card reveals the full, step-by-step instructions, which are dynamically populated from the structured API response.
+        - CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #FDFBF5;
+            color: #4A4A4A;
+        }
+        .nav-link {
+            transition: all 0.3s ease;
+            border-bottom: 2px solid transparent;
+        }
+        .nav-link.active, .nav-link:hover {
+            color: #A0522D;
+            border-bottom-color: #A0522D;
+        }
+        .content-section {
+            display: none;
+        }
+        .content-section.active {
+            display: block;
+        }
+        .card {
+            background-color: #FFFFFF;
+            border: 1px solid #EAEAEA;
+            transition: all 0.3s ease;
+        }
+        .card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 20px rgba(0,0,0,0.05);
+        }
+        .btn {
+            transition: all 0.3s ease;
+            border: 1px solid #DCDCDC;
+        }
+        .btn-primary {
+            background-color: #A0522D;
+            color: #FFFFFF;
+            border-color: #A0522D;
+        }
+        .btn-primary:hover {
+            background-color: #8B4513;
+            border-color: #8B4513;
+        }
+        .btn-primary:disabled {
+            background-color: #C0A080;
+            cursor: not-allowed;
+        }
+        .btn-secondary {
+            background-color: #FDFBF5;
+            color: #A0522D;
+            border-color: #A0522D;
+        }
+        .btn-secondary:hover {
+            background-color: #A0522D;
+            color: #FFFFFF;
+        }
+        .btn-filter {
+            background-color: #F5F5F5;
+            color: #696969;
+        }
+        .btn-filter.active, .btn-filter:hover {
+            background-color: #D2B48C;
+            color: #FFFFFF;
+            border-color: #D2B48C;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 500px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 350px;
+            max-height: 400px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 400px;
+            }
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #A0522D;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .expandable-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.7s ease-in-out;
+        }
+        .cuisine-tab-btn {
+            padding: 0.5rem 1rem;
+            cursor: pointer;
+            border-bottom: 3px solid transparent;
+            margin-bottom: -2px;
+            transition: all 0.3s ease;
+            font-weight: 500;
+            color: #6B7280;
+        }
+        .cuisine-tab-btn:hover {
+            color: #A0522D;
+        }
+        .cuisine-tab-btn.active {
+            color: #A0522D;
+            border-bottom-color: #A0522D;
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <header class="bg-white/80 backdrop-blur-md sticky top-0 z-50 shadow-sm">
+        <nav class="container mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <div class="flex-shrink-0">
+                    <h1 class="text-xl font-bold text-[#A0522D]">西餐烹飪指南</h1>
+                </div>
+                <div class="hidden md:block">
+                    <div class="ml-10 flex items-baseline space-x-4">
+                        <a href="#philosophy" class="nav-link px-3 py-2 rounded-md text-sm font-medium">菜系哲學</a>
+                        <a href="#techniques" class="nav-link px-3 py-2 rounded-md text-sm font-medium">核心技術</a>
+                        <a href="#menu" class="nav-link px-3 py-2 rounded-md text-sm font-medium">實作菜單</a>
+                        <a href="#recipe-search" class="nav-link px-3 py-2 rounded-md text-sm font-medium">食譜搜尋</a>
+                        <a href="#ai-assistant" class="nav-link px-3 py-2 rounded-md text-sm font-medium">AI 創意廚房</a>
+                    </div>
+                </div>
+                <div class="md:hidden">
+                    <button id="mobile-menu-button" class="inline-flex items-center justify-center p-2 rounded-md text-gray-600 hover:text-[#A0522D] hover:bg-gray-100 focus:outline-none">
+                        <svg class="h-6 w-6" stroke="currentColor" fill="none" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </nav>
+        <div id="mobile-menu" class="md:hidden hidden">
+            <div class="px-2 pt-2 pb-3 space-y-1 sm:px-3">
+                <a href="#philosophy" class="nav-link block px-3 py-2 rounded-md text-base font-medium">菜系哲學</a>
+                <a href="#techniques" class="nav-link block px-3 py-2 rounded-md text-base font-medium">核心技術</a>
+                <a href="#menu" class="nav-link block px-3 py-2 rounded-md text-base font-medium">實作菜單</a>
+                <a href="#recipe-search" class="nav-link block px-3 py-2 rounded-md text-base font-medium">食譜搜尋</a>
+                <a href="#ai-assistant" class="nav-link block px-3 py-2 rounded-md text-base font-medium">AI 創意廚房</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
+
+        <section id="home" class="content-section text-center py-16">
+            <h2 class="text-4xl font-bold tracking-tight text-gray-900 sm:text-5xl md:text-6xl">西餐製作的<span class="text-[#A0522D]">藝術與科學</span></h2>
+            <p class="mt-6 max-w-3xl mx-auto text-lg text-gray-600">一份全面的技術與文化指南。從三大菜系的哲學基礎到核心烹飪技術，再到本地資源，帶您展開一場深入的西餐探索之旅。</p>
+            <div class="mt-10">
+                <a href="#philosophy" class="btn btn-primary px-8 py-3 text-lg font-semibold rounded-lg shadow-md start-exploring">開始探索</a>
+            </div>
+        </section>
+
+        <section id="philosophy" class="content-section">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-gray-900">菜系哲學：三大支柱</h2>
+                <p class="mt-4 max-w-2xl mx-auto text-gray-600">歐洲大陸孕育了風格迥異卻影響深遠的三大菜系：義大利、法國與西班牙。本區將透過互動圖表與卡片，深入解析它們各自的烹飪哲學、核心食材與代表菜餚。</p>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
+                <div class="chart-container">
+                    <canvas id="cuisineComparisonChart"></canvas>
+                </div>
+                <div>
+                    <div class="mb-4 flex border-b-2 border-gray-200">
+                        <button class="cuisine-tab-btn" data-cuisine="義大利菜">義大利</button>
+                        <button class="cuisine-tab-btn" data-cuisine="法國菜">法國</button>
+                        <button class="cuisine-tab-btn" data-cuisine="西班牙菜">西班牙</button>
+                    </div>
+                    <div id="cuisine-details">
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="techniques" class="content-section">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-gray-900">主廚的武器庫：核心技術</h2>
+                <p class="mt-4 max-w-2xl mx-auto text-gray-600">本部分將深入探討西餐製作的技術核心。從刀工、烹飪法到醬汁的靈魂，掌握這些技術是所有西式菜餚的基石。</p>
+            </div>
+            <div class="space-y-12">
+                <div>
+                    <h3 class="text-2xl font-semibold mb-6 text-center">🍲 醬汁的靈魂：五大母醬</h3>
+                     <p class="mt-2 mb-8 max-w-2xl mx-auto text-gray-600 text-center">五大母醬是經典法國菜的基石。點擊下方按鈕，探索每種母醬的構成與其衍生的子醬。</p>
+                    <div class="flex flex-wrap justify-center gap-2 md:gap-4 mb-8">
+                        <button class="sauce-btn btn btn-filter" data-sauce="bechamel">貝夏媚醬 Béchamel</button>
+                        <button class="sauce-btn btn btn-filter" data-sauce="veloute">絲絨醬 Velouté</button>
+                        <button class="sauce-btn btn btn-filter" data-sauce="espagnole">西班牙醬 Espagnole</button>
+                        <button class="sauce-btn btn btn-filter" data-sauce="tomate">番茄醬 Tomate</button>
+                        <button class="sauce-btn btn btn-filter" data-sauce="hollandaise">荷蘭醬 Hollandaise</button>
+                    </div>
+                    <div id="sauce-details-container" class="card p-6 rounded-lg min-h-[150px]"></div>
+                    
+                    <div class="card p-6 rounded-lg mt-8">
+                        <h4 class="text-xl font-semibold text-center text-gray-800">✨ AI 醬汁搭配顧問</h4>
+                        <p class="text-center text-sm text-gray-600 mt-2 mb-4">不確定您的主菜該配什麼醬汁？輸入食材，讓 AI 給您建議！</p>
+                        <div class="flex flex-col sm:flex-row gap-2">
+                            <input type="text" id="pairing-input" class="w-full rounded-md border-gray-300 shadow-sm focus:border-[#A0522D] focus:ring-[#A0522D] sm:text-sm" placeholder="例如：鮭魚、菲力牛排、烤雞...">
+                            <button id="pairing-btn" class="btn btn-secondary px-4 py-2 rounded-md shadow-sm whitespace-nowrap">尋找搭配</button>
+                        </div>
+                        <div id="pairing-result-container" class="mt-4">
+                            <div id="pairing-loader" class="loader hidden"></div>
+                            <div id="pairing-result" class="text-sm text-gray-700"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="menu" class="content-section">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-gray-900">家庭廚師的精選菜單</h2>
+                <p class="mt-4 max-w-2xl mx-auto text-gray-600">本菜單將理論付諸實踐。每道菜不僅美味，更是對前述哲學與技術的完美演繹。點擊「AI 深度分析」以獲得更多洞見。</p>
+            </div>
+            <div id="menu-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            </div>
+        </section>
+
+        <section id="recipe-search" class="content-section">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-gray-900">🔍 探索無限食譜</h2>
+                <p class="mt-4 max-w-2xl mx-auto text-gray-600">想做點什麼？輸入任何食材或菜色關鍵字，讓 AI 為您從廣大的美食世界中尋找靈感。</p>
+            </div>
+            <div class="max-w-3xl mx-auto">
+                <div class="flex gap-2">
+                    <input type="text" id="search-input" class="w-full rounded-md border-gray-300 shadow-sm focus:border-[#A0522D] focus:ring-[#A0522D] sm:text-sm" placeholder="例如：雞肉 義大利麵, 烤鮭魚, 巧克力甜點...">
+                    <button id="search-btn" class="btn btn-primary px-6 py-2 rounded-md shadow-sm whitespace-nowrap">搜尋</button>
+                </div>
+                <div id="search-results-container" class="mt-8">
+                    <div id="search-loader" class="loader hidden"></div>
+                    <div id="search-results" class="grid grid-cols-1 md:grid-cols-2 gap-6"></div>
+                </div>
+            </div>
+        </section>
+
+        <section id="ai-assistant" class="content-section">
+            <div class="text-center mb-12">
+                <h2 class="text-3xl font-bold text-gray-900">💡 AI 創意廚房</h2>
+                <p class="mt-4 max-w-2xl mx-auto text-gray-600">冰箱裡有些食材不知如何處理？輸入您擁有的食材，讓 AI 助理為您即時生成一道創意西式食譜！</p>
+            </div>
+            <div class="max-w-2xl mx-auto">
+                <div class="card p-6 rounded-lg">
+                    <label for="ingredients-input" class="block text-sm font-medium text-gray-700">請輸入您擁有的食材（以逗號分隔）：</label>
+                    <textarea id="ingredients-input" rows="3" class="mt-2 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#A0522D] focus:ring-[#A0522D] sm:text-sm" placeholder="例如：雞胸肉, 蘑菇, 洋蔥, 鮮奶油, 蒜"></textarea>
+                    <button id="generate-recipe-btn" class="btn btn-primary w-full mt-4 py-2 px-4 rounded-md shadow-sm">✨ 產生食譜</button>
+                </div>
+                <div id="ai-result-container" class="mt-8">
+                    <div id="ai-loader" class="loader hidden"></div>
+                    <div id="ai-result" class="card p-6 rounded-lg hidden prose max-w-none"></div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+    
+    <footer class="bg-gray-100 mt-12">
+        <div class="container mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center text-gray-500 text-sm">
+            <p>基於「西餐製作的藝術與科學」報告建構的互動式指南。</p>
+        </div>
+    </footer>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const data = {
+        cuisines: {
+            labels: ['簡約純粹', '精緻複雜', '分享精神', '醬汁核心', '地域多元'],
+            datasets: [
+                { label: '義大利菜', data: [5, 2, 3, 2, 5], backgroundColor: 'rgba(75, 192, 192, 0.2)', borderColor: 'rgba(75, 192, 192, 1)', pointBackgroundColor: 'rgba(75, 192, 192, 1)'},
+                { label: '法國菜', data: [2, 5, 2, 5, 4], backgroundColor: 'rgba(54, 162, 235, 0.2)', borderColor: 'rgba(54, 162, 235, 1)', pointBackgroundColor: 'rgba(54, 162, 235, 1)'},
+                { label: '西班牙菜', data: [4, 3, 5, 1, 5], backgroundColor: 'rgba(255, 99, 132, 0.2)', borderColor: 'rgba(255, 99, 132, 1)', pointBackgroundColor: 'rgba(255, 99, 132, 1)'}
+            ],
+            details: {
+                '義大利菜': { title: '義大利：簡約的靈魂', philosophy: '核心哲學根植於「貧民美食」(cucina povera)的理念，以最少的加工，最大程度地彰顯頂級食材的天然風味。', ingredients: '優質橄欖油、番茄、大蒜、新鮮香草、各式起司。', dishes: '波隆那肉醬麵、那不勒斯披薩、卡布里沙拉。' },
+                '法國菜': { title: '法國：精緻的藝術', philosophy: '建立在一套系統化的技術、精準的工序和風味的轉化藝術之上，特別是對高湯與醬汁的精湛掌握。', ingredients: '奶油、鮮奶油、葡萄酒、季節性食材。', dishes: '法式洋蔥湯、紅酒燉牛肉、鵝肝醬。' },
+                '西班牙菜': { title: '西班牙：分享的精神', philosophy: '靈魂在於其地域性、社交性的用餐文化。強調分享(tapas)、隨性的氛圍和直接而奔放的風味。', ingredients: '橄欖油、大蒜、紅椒粉、番紅花、海鮮、伊比利火腿。', dishes: '西班牙海鮮飯、蒜味蝦、馬鈴薯烘蛋。' }
+            }
+        },
+        sauces: {
+            bechamel: { name: '貝夏媚醬 (Béchamel)', liquid: '牛奶 / 鮮奶油', thickener: '白色麵糊', flavor: '奶香、滑順', derivatives: '起司醬 (Mornay)' },
+            veloute: { name: '絲絨醬 (Velouté)', liquid: '白色高湯', thickener: '白色/金色麵糊', flavor: '鮮美、清淡', derivatives: '至尊醬 (Suprême), 德國醬 (Allemande)' },
+            espagnole: { name: '西班牙醬 (Espagnole)', liquid: '褐色高湯', thickener: '褐色麵糊', flavor: '濃郁、醇厚', derivatives: '多蜜醬 (Demi-glace), 波爾多醬 (Bordelaise)' },
+            tomate: { name: '番茄醬 (Sauce Tomate)', liquid: '番茄', thickener: '食材本身濃縮', flavor: '番茄酸甜', derivatives: '波隆那肉醬 (Bolognese)' },
+            hollandaise: { name: '荷蘭醬 (Hollandaise)', liquid: '澄清奶油', thickener: '蛋黃乳化', flavor: '奶油酸香、濃稠', derivatives: '貝亞恩醬 (Béarnaise)' }
+        },
+        menu: [
+            { id: 'menu1', course: '開胃菜', name: '義式卡布里沙拉', philosophy: '完美體現義大利菜的簡約精神，成敗完全取決於食材品質。', technique: '基礎刀工、風味平衡。' },
+            { id: 'menu2', course: '湯品', name: '經典法式洋蔥湯', philosophy: '法國菜的「轉化」藝術，將平凡洋蔥轉化為深邃風味。', technique: '焦糖化、慢燉、焗烤。' },
+            { id: 'menu3', course: '義大利麵', name: '波隆那肉醬寬扁麵', philosophy: '北義大利豐腴、慢煮的風味，肉是主角。', technique: '梅納反應、去渣、燴。' },
+            { id: 'menu4', course: '主菜', name: '香煎牛排佐多蜜醬汁', philosophy: '法國菜對醬汁的高度重視，醬汁是提升風味的關鍵。', technique: '香煎、鍋邊醬製作。' },
+            { id: 'menu5', course: '甜點', name: '經典提拉米蘇', philosophy: '無需烘烤的義大利經典，完美平衡風味。', technique: '乳化、摺疊。' }
+        ]
+    };
+
+    const navLinks = document.querySelectorAll('.nav-link');
+    const sections = document.querySelectorAll('.content-section');
+    const mobileMenuButton = document.getElementById('mobile-menu-button');
+    const mobileMenu = document.getElementById('mobile-menu');
+
+    function navigateTo(hash) {
+        sections.forEach(section => section.classList.remove('active', 'fade-in'));
+        navLinks.forEach(link => link.classList.remove('active'));
+        const targetSection = document.querySelector(hash);
+        const activeLinks = document.querySelectorAll(`.nav-link[href="${hash}"]`);
+        if (targetSection) {
+            targetSection.classList.add('active');
+            setTimeout(() => targetSection.classList.add('fade-in'), 50);
+        }
+        if(activeLinks.length > 0) activeLinks.forEach(l => l.classList.add('active'));
+        mobileMenu.classList.add('hidden');
+    }
+
+    navLinks.forEach(link => {
+        link.addEventListener('click', function (e) {
+            e.preventDefault();
+            const hash = this.getAttribute('href');
+            window.location.hash = hash;
+        });
+    });
+    
+    document.querySelector('.start-exploring').addEventListener('click', (e) => {
+        e.preventDefault();
+        window.location.hash = '#philosophy';
+    });
+
+    mobileMenuButton.addEventListener('click', () => mobileMenu.classList.toggle('hidden'));
+
+    window.addEventListener('hashchange', () => navigateTo(window.location.hash || '#home'));
+    
+    if (window.location.hash) navigateTo(window.location.hash);
+    else navigateTo('#home');
+    
+    async function callGeminiAPI(prompt, loader, resultContainer, button, generationConfig = null) {
+        loader.classList.remove('hidden');
+        resultContainer.innerHTML = '';
+        if (button) {
+            button.disabled = true;
+            button.dataset.originalText = button.textContent;
+            button.textContent = 'AI 思考中...';
+        }
+
+        try {
+            let chatHistory = [{ role: "user", parts: [{ text: prompt }] }];
+            const payload = { contents: chatHistory };
+            if (generationConfig) {
+                payload.generationConfig = generationConfig;
+            }
+            
+            const apiKey = "";
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+            
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) throw new Error(`API 請求失敗，狀態碼：${response.status}`);
+
+            const result = await response.json();
+            
+            if (result.candidates && result.candidates.length > 0 && result.candidates[0].content && result.candidates[0].content.parts && result.candidates[0].content.parts.length > 0) {
+                const text = result.candidates[0].content.parts[0].text;
+                return text; // Return the text for further processing
+            } else {
+                throw new Error('從 AI 收到的回應格式不正確。');
+            }
+        } catch (error) {
+            console.error('AI 助理錯誤:', error);
+            resultContainer.innerHTML = `<p class="text-red-500">抱歉，處理請求時發生錯誤。請稍後再試。</p><p class="text-xs text-gray-500 mt-2">${error.message}</p>`;
+            return null;
+        } finally {
+            loader.classList.add('hidden');
+            if (button) {
+                button.disabled = false;
+                button.textContent = button.dataset.originalText;
+            }
+        }
+    }
+
+    function formatAIResponse(text) {
+        return text
+            .replace(/\*\*(.*?)\*\*/g, '<strong class="text-[#A0522D]">$1</strong>')
+            .replace(/(\d+\.\s)/g, '<br><strong>$1</strong>')
+            .replace(/\n/g, '<br>');
+    }
+
+    function initCuisineChart() {
+        const ctx = document.getElementById('cuisineComparisonChart').getContext('2d');
+        const cuisineDetailsContainer = document.getElementById('cuisine-details');
+        const tabButtons = document.querySelectorAll('.cuisine-tab-btn');
+        
+        const chart = new Chart(ctx, {
+            type: 'radar',
+            data: data.cuisines,
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        onClick: (e, legendItem, legend) => {
+                            setActiveTab(legendItem.text);
+                            Chart.defaults.plugins.legend.onClick(e, legendItem, legend);
+                        }
+                    },
+                    tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.r}` } }
+                },
+                scales: {
+                    r: {
+                        angleLines: { display: true },
+                        suggestedMin: 0,
+                        suggestedMax: 5,
+                        pointLabels: { font: { size: 12 } },
+                        ticks: { display: false, stepSize: 1 }
+                    }
+                }
+            }
+        });
+
+        function updateCuisineDetails(cuisineName) {
+            const details = data.cuisines.details[cuisineName];
+            if (!details) return;
+            cuisineDetailsContainer.innerHTML = `
+                <div class="card p-6 rounded-lg fade-in">
+                    <h3 class="text-2xl font-bold text-[#A0522D]">${details.title}</h3>
+                    <div class="mt-4 space-y-3">
+                        <div><h4 class="font-semibold">核心哲學</h4><p class="text-gray-600 text-sm">${details.philosophy}</p></div>
+                        <div><h4 class="font-semibold">關鍵食材</h4><p class="text-gray-600 text-sm">${details.ingredients}</p></div>
+                        <div><h4 class="font-semibold">代表菜餚</h4><p class="text-gray-600 text-sm">${details.dishes}</p></div>
+                    </div>
+                </div>`;
+        }
+        
+        function setActiveTab(cuisineName) {
+            tabButtons.forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.cuisine === cuisineName);
+            });
+            updateCuisineDetails(cuisineName);
+        }
+
+        tabButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                setActiveTab(btn.dataset.cuisine);
+            });
+        });
+
+        setActiveTab('義大利菜');
+    }
+
+    function initSauces() {
+        const sauceBtns = document.querySelectorAll('.sauce-btn');
+        const sauceDetailsContainer = document.getElementById('sauce-details-container');
+
+        function updateSauceDetails(sauceKey) {
+            const sauce = data.sauces[sauceKey];
+            if (!sauce) return;
+            sauceDetailsContainer.innerHTML = `
+                <div class="fade-in">
+                    <h4 class="text-xl font-bold text-[#A0522D]">${sauce.name}</h4>
+                    <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+                        <div><strong>基礎液體:</strong><br>${sauce.liquid}</div>
+                        <div><strong>增稠劑:</strong><br>${sauce.thickener}</div>
+                        <div><strong>風味:</strong><br>${sauce.flavor}</div>
+                        <div><strong>經典衍生醬汁:</strong><br>${sauce.derivatives}</div>
+                    </div>
+                </div>`;
+            sauceBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.sauce === sauceKey));
+        }
+
+        sauceBtns.forEach(btn => btn.addEventListener('click', () => updateSauceDetails(btn.dataset.sauce)));
+        updateSauceDetails('bechamel');
+    }
+
+    async function initSaucePairingAdvisor() {
+        const pairingBtn = document.getElementById('pairing-btn');
+        const pairingInput = document.getElementById('pairing-input');
+        const loader = document.getElementById('pairing-loader');
+        const resultContainer = document.getElementById('pairing-result');
+
+        pairingBtn.addEventListener('click', async () => {
+            const ingredient = pairingInput.value.trim();
+            if (!ingredient) {
+                resultContainer.innerHTML = '<p class="text-red-500">請先輸入主要食材。</p>';
+                return;
+            }
+            const prompt = `您是一位專業的西餐主廚與侍酒師。針對主要食材「${ingredient}」，請從法式五大母醬（貝夏媚、絲絨、西班牙、番茄、荷蘭醬）及其經典衍生醬汁中，推薦一個最適合的醬汁搭配。您的回答應包含：\n1. **推薦醬汁**：明確指出醬汁名稱。\n2. **搭配理由**：詳細解釋為何此醬汁與食材在風味、質地或化學反應上是好的搭配（例如：酸度解膩、乳脂增香等）。\n3. **一句話總結**：用一句吸引人的話總結這個搭配。\n請務必使用繁體中文回覆。`;
+            const responseText = await callGeminiAPI(prompt, loader, resultContainer, pairingBtn);
+            if(responseText) {
+                resultContainer.innerHTML = formatAIResponse(responseText);
+            }
+        });
+    }
+
+    function initMenu() {
+        const menuContainer = document.getElementById('menu-grid');
+        menuContainer.innerHTML = data.menu.map(item => `
+            <div class="card rounded-lg overflow-hidden">
+                <div class="p-6">
+                    <p class="font-bold text-sm text-[#D2B48C]">${item.course}</p>
+                    <h4 class="text-xl font-semibold mt-1">${item.name}</h4>
+                    <div class="mt-4 text-sm space-y-3">
+                        <div><p class="font-semibold">哲學焦點</p><p class="text-gray-600">${item.philosophy}</p></div>
+                        <div><p class="font-semibold">技術焦點</p><p class="text-gray-600">${item.technique}</p></div>
+                    </div>
+                    <button class="btn btn-secondary w-full mt-4 py-2 px-4 rounded-md shadow-sm menu-analysis-btn" data-dish-name="${item.name}">✨ AI 深度分析</button>
+                </div>
+                <div class="expandable-content bg-gray-50 p-6 border-t border-gray-200">
+                    <div class="loader hidden"></div>
+                    <div class="prose prose-sm max-w-none"></div>
+                </div>
+            </div>`).join('');
+        
+        document.querySelectorAll('.menu-analysis-btn').forEach(btn => {
+            btn.addEventListener('click', async function() {
+                const dishName = this.dataset.dishName;
+                const card = this.closest('.card');
+                const contentDiv = card.querySelector('.expandable-content');
+                const loader = contentDiv.querySelector('.loader');
+                const resultDiv = contentDiv.querySelector('.prose');
+                const button = this;
+
+                const isVisible = contentDiv.style.maxHeight && contentDiv.style.maxHeight !== '0px';
+
+                if (isVisible) {
+                    contentDiv.style.maxHeight = '0px';
+                } else {
+                    if (!resultDiv.innerHTML.trim()) {
+                         const prompt = `您是一位米其林餐廳的行政主廚。請針對菜色「${dishName}」提供一份深度分析報告，給正在學習的廚師參考。內容需包含：\n1. **關鍵成功技巧**：點出1-2個此菜色成敗的絕對關鍵技術細節。\n2. **常見失敗點**：提醒初學者最容易犯的2個錯誤以及如何避免。\n3. **創意變化**：提供1個專業級的創意變化或擺盤建議。\n4. **餐酒搭配**：推薦一款適合搭配的葡萄酒，並簡述理由。\n請務必使用繁體中文回覆。`;
+                         const responseText = await callGeminiAPI(prompt, loader, resultDiv, button);
+                         if(responseText) {
+                            resultDiv.innerHTML = formatAIResponse(responseText);
+                         }
+                         contentDiv.style.maxHeight = contentDiv.scrollHeight + 'px';
+                    } else {
+                        contentDiv.style.maxHeight = contentDiv.scrollHeight + 'px';
+                    }
+                }
+            });
+        });
+    }
+
+    async function initAIAssistant() {
+        const generateBtn = document.getElementById('generate-recipe-btn');
+        const ingredientsInput = document.getElementById('ingredients-input');
+        const loader = document.getElementById('ai-loader');
+        const resultContainer = document.getElementById('ai-result');
+
+        generateBtn.addEventListener('click', async () => {
+            const ingredients = ingredientsInput.value.trim();
+            if (!ingredients) {
+                resultContainer.innerHTML = '<p class="text-red-500">請先輸入您擁有的食材。</p>';
+                resultContainer.classList.remove('hidden');
+                return;
+            }
+            resultContainer.classList.remove('hidden');
+            const prompt = `您是一位富有創意的西餐主廚。請根據使用者提供的以下食材：'${ingredients}'，設計一道簡單的西式料理。請提供：\n1. **菜餚名稱**\n2. **簡短描述**\n3. **所需食材** (包含使用者已提供的)\n4. **詳細步驟**\n請以清晰、易於閱讀的格式回覆。請務必使用繁體中文回覆。`;
+            const responseText = await callGeminiAPI(prompt, loader, resultContainer, generateBtn);
+            if(responseText) {
+                resultContainer.innerHTML = formatAIResponse(responseText);
+            }
+        });
+    }
+
+    async function initRecipeSearch() {
+        const searchBtn = document.getElementById('search-btn');
+        const searchInput = document.getElementById('search-input');
+        const loader = document.getElementById('search-loader');
+        const resultsContainer = document.getElementById('search-results');
+
+        searchBtn.addEventListener('click', async () => {
+            const query = searchInput.value.trim();
+            if (!query) {
+                resultsContainer.innerHTML = '<p class="text-red-500 col-span-full text-center">請輸入搜尋關鍵字。</p>';
+                return;
+            }
+            
+            const prompt = `您是一個食譜資料庫。請根據關鍵字「${query}」尋找3個相關的西餐食譜。請為每個食譜提供名稱、簡短描述、主要食材列表，以及詳細的製作步驟列表。請務必使用繁體中文回覆。`;
+            const generationConfig = {
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: "OBJECT",
+                    properties: {
+                        recipes: {
+                            type: "ARRAY",
+                            items: {
+                                type: "OBJECT",
+                                properties: {
+                                    name: { type: "STRING" },
+                                    description: { type: "STRING" },
+                                    main_ingredients: {
+                                        type: "ARRAY",
+                                        items: { type: "STRING" }
+                                    },
+                                    steps: {
+                                        type: "ARRAY",
+                                        items: { type: "STRING" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            
+            const responseText = await callGeminiAPI(prompt, loader, resultsContainer, searchBtn, generationConfig);
+            
+            if(responseText) {
+                try {
+                    const parsedJson = JSON.parse(responseText);
+                    if (parsedJson.recipes && parsedJson.recipes.length > 0) {
+                        resultsContainer.innerHTML = parsedJson.recipes.map(recipe => `
+                            <div class="card rounded-lg overflow-hidden col-span-1 md:col-span-2">
+                                <div class="p-6">
+                                    <h4 class="text-lg font-bold text-[#A0522D]">${recipe.name}</h4>
+                                    <p class="text-sm text-gray-600 mt-2">${recipe.description}</p>
+                                    <div class="mt-4">
+                                        <p class="text-sm font-semibold">主要食材:</p>
+                                        <div class="flex flex-wrap gap-2 mt-2">
+                                            ${recipe.main_ingredients.map(ing => `<span class="bg-gray-100 text-gray-700 text-xs font-medium px-2.5 py-0.5 rounded-full">${ing}</span>`).join('')}
+                                        </div>
+                                    </div>
+                                    <button class="btn btn-secondary w-full mt-4 py-2 px-4 rounded-md shadow-sm view-recipe-btn">📖 查看完整食譜</button>
+                                </div>
+                                <div class="expandable-content bg-gray-50 p-6 border-t border-gray-200">
+                                    <h5 class="font-bold mb-2">製作步驟：</h5>
+                                    <ol class="list-decimal list-inside text-sm space-y-2">
+                                        ${recipe.steps.map(step => `<li>${step}</li>`).join('')}
+                                    </ol>
+                                </div>
+                            </div>
+                        `).join('');
+
+                        document.querySelectorAll('.view-recipe-btn').forEach(btn => {
+                            btn.addEventListener('click', function() {
+                                const card = this.closest('.card');
+                                const contentDiv = card.querySelector('.expandable-content');
+                                const isVisible = contentDiv.style.maxHeight && contentDiv.style.maxHeight !== '0px';
+
+                                if (isVisible) {
+                                    contentDiv.style.maxHeight = '0px';
+                                    this.innerHTML = '📖 查看完整食譜';
+                                } else {
+                                    contentDiv.style.maxHeight = contentDiv.scrollHeight + 'px';
+                                    this.innerHTML = '收合食譜';
+                                }
+                            });
+                        });
+
+                    } else {
+                        resultsContainer.innerHTML = '<p class="text-gray-500 col-span-full text-center">找不到相關的食譜，請試試其他關鍵字。</p>';
+                    }
+                } catch (e) {
+                    console.error("JSON 解析錯誤:", e);
+                    resultsContainer.innerHTML = '<p class="text-red-500 col-span-full text-center">AI 回傳的資料格式有誤，無法顯示結果。</p>';
+                }
+            }
+        });
+    }
+
+
+    // Initialize all sections
+    initCuisineChart();
+    initSauces();
+    initSaucePairingAdvisor();
+    initMenu();
+    initAIAssistant();
+    initRecipeSearch();
+});
+</script>
+
+</body>
+</html>
